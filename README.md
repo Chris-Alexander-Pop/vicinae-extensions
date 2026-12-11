@@ -15,9 +15,10 @@ Passwordless sudo installers and GUI sudo askpass helpers live under `*/private/
 | [`topgrade/`](topgrade/) | Topgrade | Background run + live tracker + retry |
 | [`antivirus/`](antivirus/) | Antivirus, Antivirus Status | ClamAV full/quick/path, history, resume, rkhunter |
 | [`packages/`](packages/) | Packages | Pacman + AUR browse/search/install/update/uninstall |
-| [`power/`](power/) | Power, Boost App Priority | TLP profiles, turbo, ThinkPad fan, thermald target; helpers are private-only |
+| [`power/`](power/) | Power, Boost App Priority | power-profiles-daemon or TLP; turbo, ThinkPad fan, and thermald only when present |
 | [`gvl/`](gvl/) | Govee Lights, Toggle Lights | `gvl` CLI |
-| [`notifications/`](notifications/) | Toggle DND, Notifications | Aura sidecar inbox + quiet hours |
+| [`awww/`](awww/) | Wallpapers, Random Wallpaper | `awww` / `awww-daemon` grid picker |
+| [`notifications/`](notifications/) | Toggle DND, Notifications | swaync, dunst, mako, or GNOME; duplicate cooldown and Valent mute |
 
 ## Requirements
 

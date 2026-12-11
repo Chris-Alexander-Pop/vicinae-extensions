@@ -13,13 +13,14 @@ jobs:
       matrix:
         extension:
           - antivirus
+          - awww
           - bluetooth-power
           - brightness
           - gvl
           - hyprland-settings
           - notifications
           - packages
-          - power-profiles
+          - power
           - todo
           - topgrade
     steps:

@@ -1,0 +1,31 @@
+# Multi-extension Vicinae repo. Each */ is its own npm package (Node ≥ 26).
+# `repo on` → `mise run up` (no .envrc; runtime tokens like AURA_HTTP_TOKEN are optional).
+
+[tools]
+node = "26"
+
+[tasks.up]
+description = "Install deps and build all extensions into ~/.local/share/vicinae/extensions"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+root="${MISE_PROJECT_ROOT:-$(pwd)}"
+shopt -s nullglob
+found=0
+for dir in "$root"/*/; do
+  [[ -f "${dir}package.json" ]] || continue
+  found=1
+  name="$(basename "$dir")"
+  echo "==> $name: npm install && npm run build"
+  (
+    cd "$dir"
+    npm install
+    npm run build
+  )
+done
+if [[ "$found" -eq 0 ]]; then
+  echo "no extension package.json found under $root" >&2
+  exit 1
+fi
+echo "vicinae-extensions ready (sudo helpers under */private/ are opt-in; see README)"
+"""
