@@ -378,10 +378,8 @@ export function writeGeneratedConf(
 export function hookBlock(): string {
   return [
     `-- ${HOOK_MARKER}: persist launcher toggles across reload/restart`,
-    "do",
-    `  local xdg = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "/home/user") .. "/.config")`,
-    `  pcall(dofile, xdg .. "/hypr/vicinae-settings.lua")`,
-    "end",
+    // require (not dofile): hypr-keybind-manager's Lua sandbox has no dofile.
+    `pcall(require, "vicinae-settings")`,
   ].join("\n");
 }
 
@@ -420,7 +418,7 @@ function patchFile(
   return true;
 }
 
-/** Append the dofile hook to an existing hyprland.lua. No-op if missing. */
+/** Append the vicinae-settings require hook to an existing hyprland.lua. No-op if missing. */
 export function ensureHyprlandHook(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {

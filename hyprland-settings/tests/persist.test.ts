@@ -147,11 +147,11 @@ describe("renderLuaFile / luaFromState", () => {
 });
 
 describe("hyprland.lua hook", () => {
-  it("appends the dofile block once", () => {
-    const once = withHyprlandHook("-- stub\ndofile('aura')\n");
+  it("appends the require hook once", () => {
+    const once = withHyprlandHook("-- stub\nrequire('aura')\n");
     assert.ok(once.includes(HOOK_MARKER));
     assert.equal(withHyprlandHook(once), once);
-    assert.match(hookBlock(), /vicinae-settings\.lua/);
+    assert.match(hookBlock(), /vicinae-settings/);
     const confHook = withHyprlandConfHook("# base\n", "/tmp/vicinae-settings.conf");
     assert.ok(confHook.includes("source = /tmp/vicinae-settings.conf"));
     assert.equal(
@@ -175,7 +175,7 @@ describe("hyprland.lua hook", () => {
       assert.equal(ensureHyprlandHook(), false);
       const body = await readFile(paths.hyprlandLuaPath, "utf8");
       assert.ok(body.startsWith("-- entry"));
-      assert.ok(body.includes("pcall(dofile"));
+      assert.ok(body.includes('pcall(require, "vicinae-settings")'));
     } finally {
       if (prevHome === undefined) delete process.env.HOME;
       else process.env.HOME = prevHome;

@@ -134,8 +134,8 @@ export function pluginSwitchHookBlock(): string {
   return [
     `-- ${PLUGIN_SWITCH_MARKER}: skip plugins turned off in Hyprland Settings`,
     "do",
-    '  local xdg = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "/home/user") .. "/.config")',
-    '  local ok, skipped = pcall(dofile, xdg .. "/hypr/vicinae-plugins.lua")',
+    // require (not dofile): hypr-keybind-manager's Lua sandbox has no dofile.
+    '  local ok, skipped = pcall(require, "vicinae-plugins")',
     '  if ok and type(skipped) == "table" and hl and hl.plugin and type(hl.plugin.load) == "function" then',
     "    local load = hl.plugin.load",
     "    local function base(path)",
