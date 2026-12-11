@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
   "name": "power",
   "title": "Power",
-  "description": "TLP profiles, CPU turbo, ThinkPad fan, a thermald package target, and app priority boost",
+  "description": "Power profiles via power-profiles-daemon or TLP, plus optional turbo, fan, thermald, and app boost",
   "categories": [
     "System"
   ],
@@ -18,14 +18,14 @@
     {
       "name": "power",
       "title": "Power",
-      "subtitle": "TLP",
-      "description": "TLP profiles, turbo, fan, and a thermald temperature target",
+      "subtitle": "Profiles",
+      "description": "performance, balanced, and power-saver via power-profiles-daemon or TLP",
       "mode": "view"
     },
     {
       "name": "boost-app",
       "title": "Boost App Priority",
-      "subtitle": "TLP",
+      "subtitle": "Priority",
       "description": "Raise CPU and I/O priority for an open Hyprland app",
       "mode": "view"
     }

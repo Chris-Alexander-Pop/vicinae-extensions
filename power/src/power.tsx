@@ -24,18 +24,19 @@ import {
   type TurboState,
 } from "./thermal";
 import {
-  getTlpStatus,
-  profileDescription,
+  POWER_PROFILES,
+  backendLabel,
+  describeProfile,
+  getPowerStatus,
   profileLabel,
-  setTlpProfile,
-  TLP_PROFILES,
-  type TlpProfile,
-  type TlpStatus,
-} from "./tlp";
+  setPowerProfile,
+  type PowerProfile,
+  type PowerStatus,
+} from "./profiles";
 
 const SHORTCUT_REFRESH = { modifiers: ["ctrl"] as const, key: "r" as const };
 
-function profileIcon(profile: TlpProfile, active: boolean) {
+function profileIcon(profile: PowerProfile, active: boolean) {
   if (active) {
     return { source: Icon.Checkmark, tintColor: Color.Green };
   }
@@ -82,7 +83,7 @@ function targetSubtitle(thermal: ThermalTarget | null): string {
 
 export default function PowerCommand() {
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState<TlpStatus | null>(null);
+  const [status, setStatus] = useState<PowerStatus | null>(null);
   const [hardware, setHardware] = useState<HardwareStatus | null>(null);
   const [thermal, setThermal] = useState<ThermalTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,19 +108,18 @@ export default function PowerCommand() {
         return null;
       });
     try {
-      const next = await getTlpStatus();
+      const next = await getPowerStatus();
       setStatus(next);
       setError(null);
       return next;
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to read TLP status";
+        err instanceof Error ? err.message : "Failed to read the power profile";
       setError(message);
       await showToast({
         style: Toast.Style.Failure,
-        title: "TLP unavailable",
-        message:
-          "Is tlp installed and running? Store power-profiles-daemon is not used.",
+        title: "No power profile tool",
+        message,
       });
       return null;
     } finally {
@@ -132,16 +132,17 @@ export default function PowerCommand() {
     void refresh();
   }, [refresh]);
 
-  const apply = async (profile: TlpProfile) => {
+  const apply = async (profile: PowerProfile) => {
+    if (!status) return;
     setLoading(true);
     try {
-      const next = await setTlpProfile(profile);
+      const next = await setPowerProfile(status.backend, profile);
       setStatus(next);
       setHardware(await getHardwareStatus());
       await showToast({
         style: Toast.Style.Success,
-        title: `TLP → ${profileLabel(next.active)}`,
-        message: `Power source: ${next.powerSource}`,
+        title: `${profileLabel(next.active)}`,
+        message: backendLabel(next.backend),
       });
     } catch (err) {
       await showToast({
@@ -167,7 +168,7 @@ export default function PowerCommand() {
         message:
           next === "on"
             ? "intel_pstate no_turbo=0"
-            : "intel_pstate no_turbo=1. A TLP profile change can turn turbo back on.",
+            : "intel_pstate no_turbo=1. A profile change can turn turbo back on.",
       });
     } catch (err) {
       await showToast({
@@ -254,8 +255,8 @@ export default function PowerCommand() {
       <List>
         <List.EmptyView
           icon={Icon.ExclamationMark}
-          title="Can't talk to TLP"
-          description={`${error}\n\nInstall tlp. Switching profiles runs \`sudo tlp <profile>\` (polkit/pkexec also works if you wrap it).`}
+          title="No power profile tool"
+          description={`${error}\n\nInstall power-profiles-daemon or tlp.`}
         />
       </List>
     );
@@ -269,6 +270,7 @@ export default function PowerCommand() {
         status ? `Power · ${profileLabel(status.active)}` : "Power"
       }
     >
+      {thermal && thermal.service !== "missing" ? (
       <List.Section title="Temperature">
         <List.Item
           title="Package target"
@@ -335,6 +337,7 @@ export default function PowerCommand() {
           }
         />
       </List.Section>
+      ) : null}
 
       <List.Section title="Apps">
         <List.Item
@@ -360,13 +363,16 @@ export default function PowerCommand() {
         />
       </List.Section>
 
+      {hardware &&
+      (hardware.turbo !== "unavailable" || hardware.fan !== "unavailable") ? (
       <List.Section title="Hardware">
+        {hardware.turbo !== "unavailable" ? (
         <List.Item
           title="CPU turbo"
           subtitle={
             hardware
               ? hardware.turbo === "off"
-                ? "Off. A TLP profile change can turn it back on."
+                ? "Off. A profile change can turn it back on."
                 : hardware.turbo === "on"
                   ? "On. Cores can boost above the base clock."
                   : "intel_pstate no_turbo is not available"
@@ -401,6 +407,8 @@ export default function PowerCommand() {
             </ActionPanel>
           }
         />
+        ) : null}
+        {hardware.fan !== "unavailable" ? (
         <List.Item
           title="Fan speed"
           subtitle={
@@ -460,29 +468,33 @@ export default function PowerCommand() {
             </ActionPanel>
           }
         />
+        ) : null}
       </List.Section>
+      ) : null}
 
       <List.Section
         title={
-          status
-            ? `Profiles · ${status.rawProfile} (${status.powerSource})`
-            : "Profiles"
+          status ? `Profiles · ${backendLabel(status.backend)}` : "Profiles"
         }
       >
-        {TLP_PROFILES.map((profile) => {
+        {POWER_PROFILES.map((profile) => {
           const isActive = status?.active === profile;
           return (
             <List.Item
               key={profile}
               title={profileLabel(profile)}
-              subtitle={profileDescription(profile)}
+              subtitle={
+                status
+                  ? describeProfile(profile, status.backend)
+                  : profileLabel(profile)
+              }
               icon={profileIcon(profile, !!isActive)}
               accessories={
                 isActive
                   ? [{ text: "active", icon: Icon.CheckCircle }]
                   : undefined
               }
-              keywords={[profile, "tlp", "power", "battery", "ac"]}
+              keywords={[profile, "tlp", "ppd", "power", "battery", "ac"]}
               actions={
                 <ActionPanel>
                   <Action
