@@ -74,7 +74,7 @@ export function ScheduleForm({ prefs, onSave }: Props) {
         </ActionPanel>
       }
     >
-      <Form.Description text="Aura stores this on the sidecar. Manual DND still overrides the window." />
+      <Form.Description text="Saved on this machine and applied to the notification daemon. Manual DND still overrides the window." />
       <Form.Checkbox
         id="schedule_enabled"
         title="Schedule"

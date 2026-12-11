@@ -1,23 +1,27 @@
 # Notifications
 
-Aura inbox, do-not-disturb, and quiet hours from Vicinae.
+Do not disturb, quiet hours, and a local inbox. No Aura sidecar.
 
 ## What it does
 
-- **Toggle DND** — flips sidecar `Notifications.SetDnd`. Background poll (30s) puts On / Off / Quiet Hours on the command subtitle
-- **Notifications** — inbox list, dismiss, invoke actions, mute/unmute apps, toggle schedule, edit quiet-hour times
+- **Toggle DND** — flips whichever notification daemon is running. Checked in order: swaync, dunst, mako (`do-not-disturb` mode), then GNOME `show-banners`. A 30s background poll keeps quiet hours in sync and shows On / Off / Quiet Hours on the command subtitle.
+- **Quiet hours** — stored in `~/.config/vicinae-notifications/dnd.json`. Manual DND overrides the window.
+- **Notifications** — a local inbox of desktop notifications. Identical ones (same app, title, and body) are closed again for the cooldown window (default 30 minutes, preference `duplicateCooldownMinutes`, `0` disables it).
+- **Valent** — phone notifications from Valent get a **Mute on phone** action. That dismisses the notification on the phone (`notification.close`) and keeps closing the same one here until you unmute it.
 
-Talks to `ags-sidecar` on loopback (`POST /api/Notifications.*` with `X-Aura-Token`), then `swaync-client -dn` / `-df`. Sidecar prefs alone do not hide banners.
+The inbox watcher is `assets/watch.cjs`. Toggle DND and Notifications start it if it is not already running. It listens on the session bus for `org.freedesktop.Notifications.Notify` and closes cooled-down or muted copies as soon as the daemon assigns an id.
 
 ## External tools
 
-- Aura sidecar (`ags-sidecar` listening on `127.0.0.1:9080`)
-- `/usr/bin/swaync-client` (Hyprland notification daemon)
-- Token from `$AURA_HTTP_TOKEN`, then `$XDG_RUNTIME_DIR/aura-http-token`, then `GET /api/meta`
+- One of: `swaync-client`, `dunstctl`, `makoctl`, or `gsettings` (GNOME banners)
+- `busctl` for the inbox watcher and for dismissing a Valent notification on the phone
+- Node, used to run the watcher (`/usr/bin/node` when it exists)
+
+Mako only honors the cooldown's DND switch when the config defines a mode named `do-not-disturb`.
 
 ## Privilege
 
-Current user. Loopback HTTP only.
+Current user. Session bus only.
 
 ## Tests
 

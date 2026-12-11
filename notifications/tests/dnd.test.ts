@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { swayncDndArgs } from "../src/daemon";
+import {
+  chooseNotifBackend,
+  dunstDndArgs,
+  gnomeDndArgs,
+  makoDndArgs,
+  swayncDndArgs,
+} from "../src/daemon";
 import {
   addMutedApp,
   dndBlocksNow,
@@ -125,13 +131,36 @@ describe("patches", () => {
   });
 });
 
-describe("swaync argv", () => {
-  it("turns DND on and hides existing banners", () => {
+describe("daemon argv", () => {
+  it("turns swaync DND on and hides existing banners", () => {
     assert.deepEqual(swayncDndArgs(true, true), [
       ["-dn", "-sw"],
       ["--hide-all", "-sw"],
     ]);
     assert.deepEqual(swayncDndArgs(false, true), [["-df", "-sw"]]);
+  });
+
+  it("pauses dunst and mako, and hides GNOME banners", () => {
+    assert.deepEqual(dunstDndArgs(true, true), [
+      ["set-paused", "true"],
+      ["close-all"],
+    ]);
+    assert.deepEqual(makoDndArgs(false, false), [
+      ["mode", "-r", "do-not-disturb"],
+      ["mode", "-r", "dnd"],
+    ]);
+    assert.deepEqual(gnomeDndArgs(true), [[
+      "set",
+      "org.gnome.desktop.notifications",
+      "show-banners",
+      "false",
+    ]]);
+  });
+
+  it("prefers swaync, then dunst, mako, and GNOME", () => {
+    assert.equal(chooseNotifBackend(["gnome", "dunst"]), "dunst");
+    assert.equal(chooseNotifBackend(["mako", "swaync"]), "swaync");
+    assert.equal(chooseNotifBackend([]), null);
   });
 });
 

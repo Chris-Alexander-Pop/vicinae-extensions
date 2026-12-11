@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Action,
   ActionPanel,
@@ -12,22 +12,35 @@ import {
   updateCommandMetadata,
   type Keyboard,
 } from "@vicinae/api";
-import { createAuraClient } from "./api";
+import { commitDnd, loadControlState, syncCooldownMinutes } from "./control";
 import {
-  addMutedApp,
+  backendLabel,
+  closeNotification,
+  detectNotifBackend,
+  type NotifBackend,
+} from "./daemon";
+import {
   formatDndDetail,
   formatDndStatus,
-  formatNotificationTime,
-  removeMutedApp,
-  urgencyLabel,
   withToggledManual,
   withToggledSchedule,
 } from "./dnd";
 import { ScheduleForm } from "./schedule-form";
-import { DEFAULT_DND, type DndPrefs, type NotificationItem } from "./types";
+import { ensureWatcher } from "./spawn-watch";
+import {
+  loadFilter,
+  loadInbox,
+  saveFilter,
+  saveInbox,
+  type DndState,
+  type MuteEntry,
+  type StoredNote,
+} from "./store";
+import { closeValentNotification } from "./valent";
+import { DEFAULT_DND, type DndPrefs } from "./types";
 
 type Preferences = {
-  sidecarUrl?: string;
+  duplicateCooldownMinutes?: string;
 };
 
 const SHORTCUT_REFRESH: Keyboard.Shortcut = { modifiers: ["ctrl"], key: "r" };
@@ -37,21 +50,11 @@ const SHORTCUT_CLEAR: Keyboard.Shortcut = {
   key: "backspace",
 };
 
-function dndIcon(prefs: DndPrefs) {
+function dndIcon(prefs: DndState) {
   if (prefs.enabled) {
     return { source: Icon.BellDisabled, tintColor: Color.Red };
   }
   return { source: Icon.Moon, tintColor: Color.Purple };
-}
-
-function itemIcon(item: NotificationItem) {
-  if (item.urgency >= 2) {
-    return { source: Icon.Exclamationmark, tintColor: Color.Red };
-  }
-  if (item.urgency <= 0) {
-    return { source: Icon.Bell, tintColor: Color.SecondaryText };
-  }
-  return { source: Icon.Bell, tintColor: Color.Blue };
 }
 
 function failToast(title: string, err: unknown) {
@@ -62,64 +65,74 @@ function failToast(title: string, err: unknown) {
   });
 }
 
+function noteLabel(note: StoredNote): string {
+  return note.summary || note.app || "notification";
+}
+
 export default function InboxCommand() {
   const prefs = getPreferenceValues<Preferences>();
-  const client = useMemo(
-    () => createAuraClient(prefs.sidecarUrl),
-    [prefs.sidecarUrl],
-  );
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [dnd, setDnd] = useState<DndPrefs>(DEFAULT_DND);
-  const [items, setItems] = useState<NotificationItem[]>([]);
-  const [muted, setMuted] = useState<string[]>([]);
+  const [backend, setBackend] = useState<NotifBackend | null>(null);
+  const [dnd, setDnd] = useState<DndState>({ ...DEFAULT_DND, lastPushed: null });
+  const [items, setItems] = useState<StoredNote[]>([]);
+  const [muted, setMuted] = useState<MuteEntry[]>([]);
+  const [cooldownMinutes, setCooldownMinutes] = useState(30);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (announce: boolean) => {
+    ensureWatcher(__dirname);
     try {
-      const [nextDnd, nextItems, nextMuted] = await Promise.all([
-        client.getDnd(),
-        client.listNotifications(80),
-        client.getMutedApps(),
+      const minutes = await syncCooldownMinutes(prefs.duplicateCooldownMinutes);
+      const [nextBackend, nextItems, filter] = await Promise.all([
+        detectNotifBackend(),
+        loadInbox(),
+        loadFilter(),
       ]);
-      setDnd(nextDnd);
+      setBackend(nextBackend);
       setItems(nextItems);
-      setMuted(nextMuted);
+      setMuted(filter.muted);
+      setCooldownMinutes(minutes);
+      if (!nextBackend) {
+        setError("Looked for swaync, dunst, mako, and GNOME banners.");
+        return;
+      }
+      const nextDnd = await commitDnd(await loadControlState(nextBackend), nextBackend);
+      setDnd(nextDnd);
       setError(null);
       try {
         await updateCommandMetadata({
-          subtitle: `${formatDndStatus(nextDnd)} · ${nextItems.length}`,
+          subtitle: `${formatDndStatus(nextDnd)} · ${backendLabel(nextBackend)}`,
         });
       } catch {
         // root search metadata is best-effort from a view
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to talk to sidecar";
+      const message = err instanceof Error ? err.message : "Failed to read notifications";
       setError(message);
-      await failToast("Aura sidecar failed", err);
+      if (announce) await failToast("Notifications failed", err);
     } finally {
       setLoading(false);
     }
-  }, [client]);
+  }, [prefs.duplicateCooldownMinutes]);
 
   useEffect(() => {
-    void refresh();
+    void refresh(true);
+    const timer = setInterval(() => {
+      void refresh(false);
+    }, 2_000);
+    return () => clearInterval(timer);
   }, [refresh]);
 
   const saveDnd = async (next: DndPrefs, toastTitle: string) => {
+    if (!backend) return;
     setLoading(true);
     try {
-      await client.setDnd(next);
-      setDnd(next);
+      const saved = await commitDnd(
+        { ...dnd, ...next, lastPushed: dnd.lastPushed },
+        backend,
+      );
+      setDnd(saved);
       await showToast({ style: Toast.Style.Success, title: toastTitle });
-      try {
-        await updateCommandMetadata({
-          subtitle: `${formatDndStatus(next)} · ${items.length}`,
-        });
-      } catch {
-        // ignore
-      }
     } catch (err) {
       await failToast("Failed to update DND", err);
     } finally {
@@ -128,10 +141,7 @@ export default function InboxCommand() {
   };
 
   const onToggleDnd = () =>
-    void saveDnd(
-      withToggledManual(dnd),
-      dnd.enabled ? "DND Off" : "DND On",
-    );
+    void saveDnd(withToggledManual(dnd), dnd.enabled ? "DND Off" : "DND On");
 
   const onToggleSchedule = () =>
     void saveDnd(
@@ -139,11 +149,17 @@ export default function InboxCommand() {
       dnd.schedule_enabled ? "Schedule off" : "Schedule on",
     );
 
-  const onDismiss = async (id: number) => {
+  const onDismiss = async (note: StoredNote) => {
     setLoading(true);
     try {
-      await client.dismissNotification(id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
+      await closeNotification(note.id);
+    } catch {
+      // already gone
+    }
+    try {
+      const next = (await loadInbox()).filter((item) => item.key !== note.key);
+      await saveInbox(next);
+      setItems(next);
     } catch (err) {
       await failToast("Failed to dismiss", err);
     } finally {
@@ -155,13 +171,22 @@ export default function InboxCommand() {
     if (items.length === 0) return;
     const ok = await confirmAlert({
       title: "Clear all notifications?",
-      message: `${items.length} item${items.length === 1 ? "" : "s"} will be removed from the Aura inbox.`,
+      message: `${items.length} item${items.length === 1 ? "" : "s"} will be closed.`,
       primaryAction: { title: "Clear all" },
     });
     if (!ok) return;
     setLoading(true);
     try {
-      await client.clearAllNotifications();
+      await Promise.all(
+        items.map(async (item) => {
+          try {
+            await closeNotification(item.id);
+          } catch {
+            // already gone
+          }
+        }),
+      );
+      await saveInbox([]);
       setItems([]);
       await showToast({ style: Toast.Style.Success, title: "Inbox cleared" });
     } catch (err) {
@@ -171,60 +196,75 @@ export default function InboxCommand() {
     }
   };
 
-  const onInvoke = async (id: number, key: string, label: string) => {
+  const onMute = async (note: StoredNote) => {
     setLoading(true);
     try {
-      await client.invokeAction(id, key);
-      await showToast({ style: Toast.Style.Success, title: label });
-      await refresh();
-    } catch (err) {
-      await failToast("Action failed", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const onMute = async (app: string) => {
-    const next = addMutedApp(muted, app);
-    if (next === muted) return;
-    setLoading(true);
-    try {
-      await client.setMutedApps(next);
-      setMuted(next);
+      const filter = await loadFilter();
+      if (!filter.muted.some((entry) => entry.key === note.key)) {
+        filter.muted = [
+          ...filter.muted,
+          {
+            key: note.key,
+            label: noteLabel(note),
+            deviceId: note.deviceId,
+            phoneId: note.phoneId,
+          },
+        ];
+        await saveFilter(filter);
+      }
+      setMuted(filter.muted);
+      if (note.valent && note.deviceId && note.phoneId) {
+        await closeValentNotification(note.deviceId, note.phoneId);
+      }
+      try {
+        await closeNotification(note.id);
+      } catch {
+        // already gone
+      }
+      const next = (await loadInbox()).filter((item) => item.key !== note.key);
+      await saveInbox(next);
+      setItems(next);
       await showToast({
         style: Toast.Style.Success,
-        title: `Muted ${app}`,
+        title: note.valent ? `Muted on Valent` : "Muted",
+        message:
+          note.valent && note.phoneId
+            ? "Dismissed on the phone and silenced here"
+            : note.valent
+              ? "Silenced here. The phone id was not on this notification, so Valent can still resend it once."
+              : "Duplicates of this notification stay closed",
       });
     } catch (err) {
-      await failToast("Failed to mute app", err);
+      await failToast("Failed to mute", err);
     } finally {
       setLoading(false);
     }
   };
 
-  const onUnmute = async (app: string) => {
-    const next = removeMutedApp(muted, app);
+  const onUnmute = async (entry: MuteEntry) => {
     setLoading(true);
     try {
-      await client.setMutedApps(next);
-      setMuted(next);
+      const filter = await loadFilter();
+      filter.muted = filter.muted.filter((item) => item.key !== entry.key);
+      await saveFilter(filter);
+      setMuted(filter.muted);
       await showToast({
         style: Toast.Style.Success,
-        title: `Unmuted ${app}`,
+        title: `Unmuted ${entry.label}`,
       });
     } catch (err) {
-      await failToast("Failed to unmute app", err);
+      await failToast("Failed to unmute", err);
     } finally {
       setLoading(false);
     }
   };
 
-  if (error && items.length === 0 && dnd === DEFAULT_DND) {
+  if (error && !backend) {
     return (
       <List>
         <List.EmptyView
           icon={Icon.Exclamationmark}
-          title="Can't reach Aura sidecar"
+          title="No notification daemon"
           description={error}
         />
       </List>
@@ -232,6 +272,7 @@ export default function InboxCommand() {
   }
 
   const status = formatDndStatus(dnd);
+  const daemon = backend ? backendLabel(backend) : "daemon";
   const dndActions = (
     <ActionPanel>
       <Action
@@ -252,8 +293,12 @@ export default function InboxCommand() {
           <ScheduleForm
             prefs={dnd}
             onSave={async (next) => {
-              await client.setDnd(next);
-              setDnd(next);
+              if (!backend) return;
+              const saved = await commitDnd(
+                { ...dnd, ...next, lastPushed: dnd.lastPushed },
+                backend,
+              );
+              setDnd(saved);
             }}
           />
         }
@@ -262,7 +307,7 @@ export default function InboxCommand() {
         title="Refresh"
         icon={Icon.ArrowClockwise}
         shortcut={SHORTCUT_REFRESH}
-        onAction={() => void refresh()}
+        onAction={() => void refresh(true)}
       />
     </ActionPanel>
   );
@@ -273,7 +318,7 @@ export default function InboxCommand() {
       searchBarPlaceholder="Filter notifications..."
       navigationTitle={`Notifications · ${status}`}
     >
-      <List.Section title="Do not disturb">
+      <List.Section title={`Do not disturb · ${daemon}`}>
         <List.Item
           title={status}
           subtitle={formatDndDetail(dnd)}
@@ -286,15 +331,24 @@ export default function InboxCommand() {
           }
           actions={dndActions}
         />
+        <List.Item
+          title="Duplicate cooldown"
+          subtitle={
+            cooldownMinutes === 0
+              ? "Off. Identical notifications are shown every time."
+              : `Identical notifications are closed for ${cooldownMinutes} min. Valent repeats can be muted on the phone.`
+          }
+          icon={Icon.Clock}
+          accessories={[{ text: cooldownMinutes === 0 ? "Off" : `${cooldownMinutes}m` }]}
+          actions={dndActions}
+        />
       </List.Section>
 
-      <List.Section
-        title={items.length ? `Inbox · ${items.length}` : "Inbox"}
-      >
+      <List.Section title={items.length ? `Inbox · ${items.length}` : "Inbox"}>
         {items.length === 0 ? (
           <List.Item
             title="No notifications"
-            subtitle="Aura inbox is empty"
+            subtitle="New desktop notifications show up here. Repeats inside the cooldown are closed."
             icon={Icon.Bell}
             actions={
               <ActionPanel>
@@ -302,44 +356,44 @@ export default function InboxCommand() {
                   title="Refresh"
                   icon={Icon.ArrowClockwise}
                   shortcut={SHORTCUT_REFRESH}
-                  onAction={() => void refresh()}
+                  onAction={() => void refresh(true)}
                 />
               </ActionPanel>
             }
           />
         ) : (
           items.map((item) => {
-            const time = formatNotificationTime(item.timestamp);
-            const urgency = urgencyLabel(item.urgency);
             const accessories: List.Item.Accessory[] = [];
-            if (urgency) accessories.push({ text: urgency });
-            if (time) accessories.push({ text: time });
+            if (item.valent) accessories.push({ text: "Valent" });
+            if (item.repeats > 0) accessories.push({ text: `×${item.repeats + 1}` });
             return (
               <List.Item
-                key={item.id}
+                key={item.key}
                 title={item.summary || "(no title)"}
-                subtitle={
-                  item.body
-                    ? `${item.app_name} · ${item.body}`
-                    : item.app_name
+                subtitle={item.body ? `${item.app} · ${item.body}` : item.app}
+                icon={
+                  item.valent
+                    ? { source: Icon.Phone, tintColor: Color.Blue }
+                    : { source: Icon.Bell, tintColor: Color.Blue }
                 }
-                icon={itemIcon(item)}
-                keywords={[item.app_name, item.summary, item.body]}
+                keywords={[item.app, item.summary, item.body, item.valent ? "valent" : ""]}
                 accessories={accessories}
                 actions={
-                  <InboxItemActions
+                  <NoteActions
                     item={item}
-                    muted={muted}
                     dnd={dnd}
                     onDismiss={onDismiss}
                     onClearAll={onClearAll}
-                    onInvoke={onInvoke}
                     onMute={onMute}
                     onToggleDnd={onToggleDnd}
-                    onRefresh={() => void refresh()}
+                    onRefresh={() => void refresh(true)}
                     onSaveDnd={async (next) => {
-                      await client.setDnd(next);
-                      setDnd(next);
+                      if (!backend) return;
+                      const saved = await commitDnd(
+                        { ...dnd, ...next, lastPushed: dnd.lastPushed },
+                        backend,
+                      );
+                      setDnd(saved);
                     }}
                   />
                 }
@@ -350,26 +404,30 @@ export default function InboxCommand() {
       </List.Section>
 
       {muted.length > 0 ? (
-        <List.Section title="Muted apps">
-          {muted.map((app) => (
+        <List.Section title="Muted">
+          {muted.map((entry) => (
             <List.Item
-              key={app}
-              title={app}
-              subtitle="Muted in Aura inbox"
+              key={entry.key}
+              title={entry.label}
+              subtitle={
+                entry.phoneId
+                  ? "Muted. Dismissed through Valent when it was silenced."
+                  : "Muted on this machine"
+              }
               icon={{ source: Icon.SpeakerOff, tintColor: Color.Orange }}
-              keywords={["mute", "unmute", app]}
+              keywords={["mute", "unmute", entry.label, "valent"]}
               actions={
                 <ActionPanel>
                   <Action
-                    title={`Unmute ${app}`}
+                    title={`Unmute ${entry.label}`}
                     icon={Icon.SpeakerOn}
-                    onAction={() => void onUnmute(app)}
+                    onAction={() => void onUnmute(entry)}
                   />
                   <Action
                     title="Refresh"
                     icon={Icon.ArrowClockwise}
                     shortcut={SHORTCUT_REFRESH}
-                    onAction={() => void refresh()}
+                    onAction={() => void refresh(true)}
                   />
                 </ActionPanel>
               }
@@ -381,55 +439,39 @@ export default function InboxCommand() {
   );
 }
 
-function InboxItemActions({
+function NoteActions({
   item,
-  muted,
   dnd,
   onDismiss,
   onClearAll,
-  onInvoke,
   onMute,
   onToggleDnd,
   onRefresh,
   onSaveDnd,
 }: {
-  item: NotificationItem;
-  muted: string[];
-  dnd: DndPrefs;
-  onDismiss: (id: number) => Promise<void>;
+  item: StoredNote;
+  dnd: DndState;
+  onDismiss: (note: StoredNote) => Promise<void>;
   onClearAll: () => Promise<void>;
-  onInvoke: (id: number, key: string, label: string) => Promise<void>;
-  onMute: (app: string) => Promise<void>;
+  onMute: (note: StoredNote) => Promise<void>;
   onToggleDnd: () => void;
   onRefresh: () => void;
   onSaveDnd: (next: DndPrefs) => Promise<void>;
 }) {
-  const alreadyMuted = muted.some(
-    (app) => app.toLowerCase() === item.app_name.toLowerCase(),
-  );
-
+  const muteTitle =
+    item.valent && item.phoneId ? "Mute on phone" : `Mute this notification`;
   return (
     <ActionPanel>
       <Action
         title="Dismiss"
         icon={Icon.XMarkCircle}
-        onAction={() => void onDismiss(item.id)}
+        onAction={() => void onDismiss(item)}
       />
-      {item.actions.map((action) => (
-        <Action
-          key={action.key}
-          title={action.label}
-          icon={Icon.ArrowRight}
-          onAction={() => void onInvoke(item.id, action.key, action.label)}
-        />
-      ))}
-      {!alreadyMuted && item.app_name ? (
-        <Action
-          title={`Mute ${item.app_name}`}
-          icon={Icon.SpeakerOff}
-          onAction={() => void onMute(item.app_name)}
-        />
-      ) : null}
+      <Action
+        title={muteTitle}
+        icon={Icon.SpeakerOff}
+        onAction={() => void onMute(item)}
+      />
       <Action
         title="Clear All"
         icon={Icon.Trash}

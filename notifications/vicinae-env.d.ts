@@ -6,8 +6,8 @@
  */
 
 type ExtensionPreferences = {
-  /** Sidecar URL - Aura sidecar base URL (loopback only). Leave empty for http://127.0.0.1:9080 */
-	"sidecarUrl": string;
+  /** Duplicate cooldown (minutes) - Close an identical notification when it shows again inside this window. 0 turns the cooldown off. Mute still silences one notification until you unmute it. */
+	"duplicateCooldownMinutes": string;
 }
 
 declare type Preferences = ExtensionPreferences
