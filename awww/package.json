@@ -1,0 +1,136 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
+  "name": "awww",
+  "title": "awww",
+  "description": "Pick and control Wayland wallpapers via awww (daemon, transitions, per-output)",
+  "categories": [
+    "System"
+  ],
+  "license": "MIT",
+  "platforms": [
+    "Linux"
+  ],
+  "author": "Chris-Alexander-Pop",
+  "contributors": [],
+  "pastContributors": [],
+  "icon": "extension_icon.svg",
+  "keywords": [
+    "awww",
+    "swww",
+    "wallpaper",
+    "background",
+    "wayland"
+  ],
+  "commands": [
+    {
+      "name": "wallpapers",
+      "title": "Wallpapers",
+      "subtitle": "awww",
+      "description": "Browse wallpapers and set them with awww (per-output, transitions, daemon controls)",
+      "mode": "view",
+      "keywords": [
+        "awww",
+        "wallpaper",
+        "background",
+        "desktop",
+        "image"
+      ]
+    },
+    {
+      "name": "random",
+      "title": "Random Wallpaper",
+      "subtitle": "awww",
+      "description": "Set a random wallpaper from your configured directories",
+      "mode": "no-view",
+      "keywords": [
+        "awww",
+        "wallpaper",
+        "random",
+        "shuffle"
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "wallpaperDirs",
+      "type": "textfield",
+      "title": "Wallpaper directories",
+      "description": "Colon- or comma-separated paths (~ expanded). Default: ~/Pictures/Wallpapers:~/Pictures",
+      "default": "~/Pictures/Wallpapers:~/Pictures",
+      "required": false
+    },
+    {
+      "name": "recursive",
+      "type": "checkbox",
+      "title": "Scan recursively",
+      "label": "Include subdirectories",
+      "description": "Walk wallpaper directories recursively when listing images",
+      "default": true,
+      "required": false
+    },
+    {
+      "name": "transition",
+      "type": "dropdown",
+      "title": "Transition",
+      "description": "awww img --transition-type",
+      "default": "fade",
+      "required": false,
+      "data": [
+        { "title": "Simple", "value": "simple" },
+        { "title": "Fade", "value": "fade" },
+        { "title": "Left", "value": "left" },
+        { "title": "Right", "value": "right" },
+        { "title": "Top", "value": "top" },
+        { "title": "Bottom", "value": "bottom" },
+        { "title": "Wipe", "value": "wipe" },
+        { "title": "Wave", "value": "wave" },
+        { "title": "Grow", "value": "grow" },
+        { "title": "Center", "value": "center" },
+        { "title": "Any", "value": "any" },
+        { "title": "Random", "value": "random" },
+        { "title": "None (instant)", "value": "none" }
+      ]
+    },
+    {
+      "name": "resize",
+      "type": "dropdown",
+      "title": "Resize",
+      "description": "How awww fits the image to the output",
+      "default": "crop",
+      "required": false,
+      "data": [
+        { "title": "Crop", "value": "crop" },
+        { "title": "Fit", "value": "fit" },
+        { "title": "Stretch", "value": "stretch" },
+        { "title": "No resize", "value": "no" }
+      ]
+    },
+    {
+      "name": "closeOnSet",
+      "type": "checkbox",
+      "title": "Close on set",
+      "label": "Close Vicinae after setting a wallpaper",
+      "description": "Applies to Wallpapers and Random Wallpaper",
+      "default": true,
+      "required": false
+    }
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "vici build",
+    "dev": "vici develop",
+    "test": "tsc -p tsconfig.test.json && node --test .test-out/tests/*.test.js"
+  },
+  "dependencies": {
+    "@vicinae/api": "^0.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}
