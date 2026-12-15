@@ -23,6 +23,7 @@ jobs:
           - power
           - todo
           - topgrade
+          - wifi-commander
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -19,6 +19,7 @@ Passwordless sudo installers and GUI sudo askpass helpers live under `*/private/
 | [`gvl/`](gvl/) | Govee Lights, Toggle Lights | `gvl` CLI |
 | [`awww/`](awww/) | Wallpapers, Random Wallpaper | `awww` / `awww-daemon` grid picker |
 | [`notifications/`](notifications/) | Toggle DND, Notifications | swaync, dunst, mako, or GNOME; duplicate cooldown and Valent mute |
+| [`wifi-commander/`](wifi-commander/) | Wi-Fi, Saved Wi-Fi, radio on/off | NetworkManager. Enterprise (eduroam), WPA3, static IP. Passwords in the oo7 keyring |
 
 ## Requirements
 

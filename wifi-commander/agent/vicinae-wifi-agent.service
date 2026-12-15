@@ -1,0 +1,14 @@
+[Unit]
+Description=Vicinae Wi-Fi secret agent
+After=dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 @DEST@/secret_agent.py
+Environment=XDG_RUNTIME_DIR=%t
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
